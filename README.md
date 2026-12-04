@@ -1,9 +1,13 @@
-# Muse API — Masukkan Muse ke dalam AI lain guna API
+# Muse Anywhere — Masukkan Muse ke dalam AI lain guna API
+
+![Muse Anywhere](assets/banner.webp)
 
 Server **OpenAI-compatible** yang dijawab oleh **Muse sendiri** — bukan model
 luar, bukan Meta AI. Sambung ke mana-mana app AI yang sokong format OpenAI
 (nanoMuse, dan lain-lain) dan guna Muse di dalam app itu, lengkap dengan
 memori penuh Muse tentang anda.
+
+![Aliran data](assets/flow.webp)
 
 ```
 App AI (cth nanoMuse)
@@ -39,8 +43,8 @@ anda: sejarah, projek, dan preferensi anda.
 ## Mula cepat (localhost sahaja)
 
 ```bash
-git clone https://github.com/<anda>/muse-api.git
-cd muse-api/server
+git clone https://github.com/<anda>/muse-anywhere.git
+cd muse-anywhere/server
 cp .env.example .env
 # isi META_AI_PROXY_TOKEN dalam .env — jana kunci: openssl rand -hex 24
 python3 server.py
@@ -85,7 +89,11 @@ Panduan nanoMuse: `docs/nanomuse.md`.
 ## Struktur
 
 ```
-muse-api/
+muse-anywhere/
+├── assets/
+│   ├── banner.webp      # banner README
+│   ├── logo.webp        # logo projek
+│   └── flow.webp        # rajah aliran data
 ├── server/
 │   ├── server.py        # server OpenAI-compatible (stdlib sahaja)
 │   └── .env.example     # contoh — JANGAN commit .env sebenar
