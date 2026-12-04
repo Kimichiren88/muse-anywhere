@@ -1,0 +1,11 @@
+# Rahsia & data runtime — JANGAN commit
+.env
+server/.env
+**/server.log
+**/watchdog.log
+**/vm-client.log
+**/proxy-shim.log
+server/queue/
+relay/*.log
+__pycache__/
+*.pyc

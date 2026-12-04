@@ -1,0 +1,15 @@
+name = "muse-relay"
+main = "worker.js"
+compatibility_date = "2026-12-04"
+
+# One Durable Object instance ("relay") holds the VM client WebSocket and
+# all in-flight requests. SQLite storage backend (current default for new
+# classes). The binding name RELAY_DO must match worker.js (env.RELAY_DO).
+
+[[durable_objects.bindings]]
+name = "RELAY_DO"
+class_name = "RelayDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayDO"]
