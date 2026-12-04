@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""VM client for the Cloudflare metaai-relay.
+"""VM client for the Cloudflare muse-relay.
 
 Connects OUT from the VM to the Worker over WSS and serves proxied HTTP
-requests by calling the local OpenAI-compatible server (metaai-proxy) on
+requests by calling the local OpenAI-compatible server (the Muse API server) on
 http://127.0.0.1:8787, streaming the response back frame by frame (SSE
 safe: chunks are forwarded as soon as they arrive).
 
@@ -45,7 +45,7 @@ import time
 import urllib.parse
 
 RELAY_URL = os.environ.get(
-    "RELAY_URL", "wss://metaai-relay.<subdomain>.workers.dev/__relay/connect"
+    "RELAY_URL", "wss://muse-relay.<subdomain>.workers.dev/__relay/connect"
 )
 UPSTREAM = os.environ.get("UPSTREAM", "http://127.0.0.1:8787")
 RELAY_PROXY = os.environ.get("RELAY_PROXY", "http://127.0.0.1:18080")
@@ -54,7 +54,7 @@ PING_INTERVAL = 30.0       # client-initiated app-level ping, seconds
 PONG_TIMEOUT = 75.0        # no pong within this long after a ping -> reconnect
 IDLE_RECONNECT = 120.0     # no frame at all for this long -> reconnect
 CHUNK_SIZE = 16384
-UPSTREAM_TIMEOUT = 300     # seconds for one upstream call (sepadan long-poll server 300s)
+UPSTREAM_TIMEOUT = 300     # seconds for one upstream call (matches the server's 300s long-poll)
 BACKOFF = [1, 2, 4, 8, 15, 30]  # seconds, capped at last value
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -482,7 +482,7 @@ def main():
     if "<subdomain>" in relay_url or not relay_url:
         print(
             "Set RELAY_URL to the deployed Worker URL, e.g.\n"
-            "  RELAY_URL=wss://metaai-relay.<subdomain>.workers.dev/__relay/connect\n"
+            "  RELAY_URL=wss://muse-relay.<subdomain>.workers.dev/__relay/connect\n"
             "  RELAY_PROXY=http://127.0.0.1:18080 python3 vm-client.py",
             file=sys.stderr,
         )

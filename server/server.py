@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""Muse API — server OpenAI-compatible yang dijawab oleh Muse sendiri.
+"""Muse API — an OpenAI-compatible server answered by Muse itself.
 
-Corak queue:
-  - Server tulis request ke queue/pending/<id>.json
-  - Ejen pekerja (cth cron setiap 1 minit — lihat docs/worker-agent.md)
-    jawab dan tulis queue/done/<id>.json
-  - Server long-poll queue/done/ dan balas format OpenAI.
+Queue pattern:
+  - The server writes a request to queue/pending/<id>.json
+  - A worker agent (e.g. a cron every 1 minute — see docs/worker-agent.md)
+    answers and writes queue/done/<id>.json
+  - The server long-polls queue/done/ and replies in OpenAI format.
 
-Endpoint:
+Endpoints:
   GET  /health               -> {"status":"ok"}
-  GET  /v1/models            -> model "muse" sahaja
-  POST /v1/chat/completions  -> Bearer auth, queue, long-poll 300s, JSON atau SSE
-  POST /v1/responses         -> Bearer auth, queue yang sama, balas format
-                               OpenAI Responses API (JSON atau SSE)
+  GET  /v1/models            -> model "muse" only
+  POST /v1/chat/completions  -> Bearer auth, queue, 300s long-poll, JSON or SSE
+  POST /v1/responses         -> Bearer auth, same queue, replies in the
+                               OpenAI Responses API format (JSON or SSE)
 
-Stdlib sahaja. Threaded (ThreadingHTTPServer).
-Token dibaca dari pemboleh ubah persekitaran META_AI_PROXY_TOKEN, atau fail
-.env di sebelah server.py — jangan print nilai token dalam log.
-Jana kunci sendiri, cth: openssl rand -hex 24
+Standard library only. Threaded (ThreadingHTTPServer).
+The token is read from the META_AI_PROXY_TOKEN environment variable, or from
+a .env file next to server.py — never print the token value in logs.
+Generate your own key, e.g.: openssl rand -hex 24
 """
 
 import json
@@ -34,12 +34,12 @@ PENDING = QUEUE / "pending"
 DONE = QUEUE / "done"
 PROCESSING = QUEUE / "processing"
 LOG_FILE = BASE / "server.log"
-ENV_FILE = BASE / ".env"  # salin .env.example ke .env dan isi kunci sendiri
+ENV_FILE = BASE / ".env"  # copy .env.example to .env and fill in your own key
 PORT = int(os.environ.get("MUSE_API_PORT", "8787"))
 
-POLL_INTERVAL = 1.0      # saat antara semakan queue/done
-POLL_TIMEOUT = 300.0     # saat maksimum tunggu jawapan pekerja
-CHUNK_CHARS = 60         # saiz potongan teks untuk SSE
+POLL_INTERVAL = 1.0      # seconds between queue/done checks
+POLL_TIMEOUT = 300.0     # max seconds to wait for the worker's answer
+CHUNK_CHARS = 60         # text chunk size for SSE
 
 logging.basicConfig(
     level=logging.INFO,
@@ -50,7 +50,7 @@ log = logging.getLogger("muse-api-v2")
 
 
 def load_token() -> str:
-    """Baca META_AI_PROXY_TOKEN dari .env (fallback env)."""
+    """Read META_AI_PROXY_TOKEN from .env (fallback: environment)."""
     token = os.environ.get("META_AI_PROXY_TOKEN", "")
     if token:
         return token.strip()
@@ -66,7 +66,7 @@ def load_token() -> str:
 
 API_TOKEN = load_token()
 if not API_TOKEN:
-    log.warning("META_AI_PROXY_TOKEN tidak dijumpai — semua request akan 401")
+    log.warning("META_AI_PROXY_TOKEN not found — every request will get 401")
 
 
 def ensure_dirs():
@@ -79,7 +79,7 @@ def estimate_tokens(text: str) -> int:
 
 
 def split_chunks(text: str, size: int = CHUNK_CHARS):
-    """Pecah teks jadi potongan kecil pada sempadan perkataan."""
+    """Split text into small pieces at word boundaries."""
     if not text:
         return []
     words = text.split(" ")
@@ -97,10 +97,10 @@ def split_chunks(text: str, size: int = CHUNK_CHARS):
 
 
 def responses_input_to_messages(inp):
-    """Tukar `input` Responses API jadi senarai messages gaya chat.
+    """Convert a Responses API `input` into a chat-style messages list.
 
-    `input` boleh jadi string, atau senarai item {role, content} di mana
-    content pula boleh jadi string atau senarai bahagian {type, text}.
+    `input` can be a string, or a list of items {role, content} where
+    content can itself be a string or a list of parts {type, text}.
     """
     if isinstance(inp, str):
         return [{"role": "user", "content": inp}] if inp else []
@@ -109,7 +109,7 @@ def responses_input_to_messages(inp):
         for item in inp:
             if not isinstance(item, dict):
                 continue
-            # Item jenis lain (cth function_call_output) — langkau.
+            # Other item types (e.g. function_call_output) — skip.
             if item.get("type") and item.get("type") not in ("message",):
                 continue
             role = item.get("role", "user")
@@ -151,11 +151,11 @@ class Handler(BaseHTTPRequestHandler):
         return auth[7:].strip() == API_TOKEN and API_TOKEN != ""
 
     def log_message(self, fmt, *args):
-        # Log ringkas tanpa dedah header Authorization / token.
+        # Short log without revealing the Authorization header / token.
         log.info("%s %s", self.command, self.path)
 
     def _read_body(self):
-        """Baca body JSON. Balas False (dan hantar 400) kalau tidak sah."""
+        """Read the JSON body. Returns False (after sending 400) if invalid."""
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -164,11 +164,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             return json.loads(raw.decode("utf-8")) if raw else {}
         except (json.JSONDecodeError, UnicodeDecodeError):
-            self._send_error(400, "invalid_request", "body bukan JSON yang sah")
+            self._send_error(400, "invalid_request", "body is not valid JSON")
             return None
 
     def _enqueue(self, messages, model, temperature, max_tokens, stream):
-        """Tulis request ke queue/pending, pulangkan req_id."""
+        """Write a request to queue/pending, return its req_id."""
         req_id = uuid.uuid4().hex
         request = {
             "id": req_id,
@@ -184,11 +184,11 @@ class Handler(BaseHTTPRequestHandler):
         final = PENDING / (req_id + ".json")
         tmp.write_text(json.dumps(request, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, final)
-        log.info("request %s diqueue (stream=%s, mesej=%d)", req_id, stream, len(messages))
+        log.info("request %s queued (stream=%s, messages=%d)", req_id, stream, len(messages))
         return req_id, request
 
     def _wait_answer(self, req_id: str):
-        """Long-poll queue/done/<id>.json. Pulangkan content atau None."""
+        """Long-poll queue/done/<id>.json. Returns the content, or None."""
         done_file = DONE / (req_id + ".json")
         deadline = time.monotonic() + POLL_TIMEOUT
         content = None
@@ -197,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     content = json.loads(done_file.read_text(encoding="utf-8")).get("content")
                 except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
-                    log.warning("done %s rosak: %s", req_id, e)
+                    log.warning("done %s corrupt: %s", req_id, e)
                     content = None
                 try:
                     done_file.unlink()
@@ -206,15 +206,15 @@ class Handler(BaseHTTPRequestHandler):
                 break
             time.sleep(POLL_INTERVAL)
         if content is None:
-            log.warning("request %s timeout selepas %.0fs", req_id, POLL_TIMEOUT)
+            log.warning("request %s timed out after %.0fs", req_id, POLL_TIMEOUT)
         else:
-            log.info("request %s dijawab (%d aksara)", req_id, len(content))
+            log.info("request %s answered (%d chars)", req_id, len(content))
         return content
 
     def _timeout_error(self):
         self._send_error(
             504, "timeout",
-            "Muse belum jawab dalam 300 saat — cuba lagi sebentar (pekerja cron jalan setiap 1 minit)",
+            "Muse has not answered within 300 seconds — try again shortly (the worker runs every 1 minute)",
         )
 
     # --- GET ----------------------------------------------------------
@@ -238,7 +238,7 @@ class Handler(BaseHTTPRequestHandler):
                 }],
             })
         else:
-            self._send_error(404, "not_found", "laluan tidak wujud: %s" % self.path)
+            self._send_error(404, "not_found", "route does not exist: %s" % self.path)
 
     # --- POST ---------------------------------------------------------
     def do_POST(self):
@@ -247,7 +247,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/v1/responses":
             self._handle_responses()
         else:
-            self._send_error(404, "not_found", "laluan tidak wujud: %s" % self.path)
+            self._send_error(404, "not_found", "route does not exist: %s" % self.path)
 
     def _handle_chat_completions(self):
         if not self._check_auth():
@@ -259,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
 
         messages = body.get("messages")
         if not isinstance(messages, list) or not messages:
-            self._send_error(400, "invalid_request", "messages mesti senarai tidak kosong")
+            self._send_error(400, "invalid_request", "messages must be a non-empty list")
             return
 
         stream = bool(body.get("stream", False))
@@ -284,7 +284,7 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             return
 
-        # instructions (system prompt) -> mesej system di depan.
+        # instructions (system prompt) -> system message first.
         messages = []
         instructions = body.get("instructions")
         if isinstance(instructions, str) and instructions:
@@ -292,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
 
         converted = responses_input_to_messages(body.get("input"))
         if not converted:
-            self._send_error(400, "invalid_request", "input mesti string atau senarai item tidak kosong")
+            self._send_error(400, "invalid_request", "input must be a string or a non-empty list of items")
             return
         messages.extend(converted)
 
@@ -339,9 +339,9 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
 
-        # SSE: hantar potongan kecil, akhiri [DONE], kemudian tutup sambungan
-        # (Connection: close supaya client tahu respons tamat — tanpa
-        # Content-Length, keep-alive buat curl tunggu selama-lamanya).
+        # SSE: send small chunks, end with [DONE], then close the connection
+        # (Connection: close so the client knows the response is over — without
+        # Content-Length, keep-alive makes curl wait forever).
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
@@ -406,9 +406,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, response_obj)
             return
 
-        # SSE format Responses API: response.created -> output_item.added ->
+        # SSE in Responses API format: response.created -> output_item.added ->
         # output_text.delta (per chunk) -> output_text.done -> output_item.done
-        # -> response.completed -> [DONE]. Connection: close seperti chat SSE.
+        # -> response.completed -> [DONE]. Connection: close, as in chat SSE.
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
@@ -460,7 +460,7 @@ def main():
     ensure_dirs()
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
-    log.info("muse-api mendengar di 127.0.0.1:%d (token dimuat: %s)", PORT, bool(API_TOKEN))
+    log.info("muse-api listening on 127.0.0.1:%d (token loaded: %s)", PORT, bool(API_TOKEN))
     try:
         server.serve_forever()
     except KeyboardInterrupt:

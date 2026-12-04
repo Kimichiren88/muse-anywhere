@@ -1,43 +1,44 @@
-# Sambung nanoMuse ke Muse API
+# Connecting nanoMuse to the Muse API
 
-nanoMuse menyokong provider OpenAI-compatible ("Compatible API"). Guna
-tetapan ini untuk jadikan Muse sebagai backend di dalam nanoMuse.
+nanoMuse supports OpenAI-compatible providers ("Compatible API"). Use these
+settings to make Muse the backend inside nanoMuse.
 
-## Tetapan provider
+## Provider settings
 
-| Medan | Nilai |
+| Field | Value |
 |---|---|
-| Label | `Muse` (atau apa-apa) |
-| API Key | kunci dalam `server/.env` anda |
-| Custom API Base | `https://<worker-anda>.workers.dev` |
+| Label | `Muse` (or anything) |
+| API Key | the key in your `server/.env` |
+| Custom API Base | `https://<your-worker>.workers.dev` |
 | Auto-append /v1 | **ON** |
-| API Format | **Chat Completions** (atau Responses API — kedua-duanya disokong) |
+| API Format | **Chat Completions** (or Responses API — both are supported) |
 | Model | `muse` |
 
-Selepas simpan, tekan **Refresh model list** — model `muse` patut muncul.
-Kalau tidak muncul, semak `https://<worker-anda>.workers.dev/v1/models`
-dengan kunci anda (patut senaraikan `muse`).
+After saving, press **Refresh model list** — the `muse` model should appear.
+If it does not, check `https://<your-worker>.workers.dev/v1/models` with
+your key (it should list `muse`).
 
-## Perkara biasa yang tersilap
+## Common problems
 
-- **404 `/v1/responses`:** app guna Responses API tapi server lama tiada
-  endpoint itu. Versi repo ini ada kedua-dua endpoint — pastikan server
-  anda versi terkini.
-- **401:** kunci salah atau server direstart dengan kunci lain. Kunci di
-  app mesti sama dengan `META_AI_PROXY_TOKEN` dalam `server/.env` semasa
-  server mula. Kalau tukar kunci, restart server.
-- **Timeout / tiada balasan:** pekerja (lihat `docs/worker-agent.md`) tidak
-  jalan, atau relay tidak connected. Semak
-  `https://<worker-anda>.workers.dev/__relay/status` — patut
-  `{"connected":true}`. Jawapan biasa ambil **1–2 minit** — itu normal,
-  bukan hang.
-- **"Thinking" dalam nanoMuse:** model `muse` guna rule
-  `openai-compatible-default`. Kalau app hantar parameter thinking yang
-  server tidak faham, server abaikannya (tidak disimpan ke queue).
+- **404 `/v1/responses`:** the app uses the Responses API but an old server
+  has no such endpoint. This repo's version has both endpoints — make sure
+  your server is up to date.
+- **401:** wrong key, or the server was restarted with a different key. The
+  key in the app must match `META_AI_PROXY_TOKEN` in `server/.env` from
+  when the server started. If you change the key, restart the server.
+- **Timeout / no reply:** the worker (see `docs/worker-agent.md`) is not
+  running, or the relay is not connected. Check
+  `https://<your-worker>.workers.dev/__relay/status` — it should show
+  `{"connected":true}`. A normal answer takes **1–2 minutes** — that is
+  expected, not a hang.
+- **"Thinking" in nanoMuse:** the `muse` model uses the
+  `openai-compatible-default` rule. If the app sends thinking parameters
+  the server does not understand, the server ignores them (they are not
+  stored in the queue).
 
-## Apa yang anda dapat
+## What you get
 
-- Chat dengan Muse di dalam nanoMuse, dengan **memori penuh** Muse tentang
-  anda (projek, preferensi, sejarah) — bukan AI kosong.
-- "Operating the screen" dan ciri nanoMuse lain jalan seperti biasa;
-  cuma backend chat-nya ialah Muse.
+- Chat with Muse inside nanoMuse, with Muse's **full memory** about you
+  (projects, preferences, history) — not an empty AI.
+- "Operating the screen" and other nanoMuse features work as usual;
+  only the chat backend is Muse.

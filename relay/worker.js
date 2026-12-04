@@ -28,9 +28,9 @@
 import { DurableObject } from "cloudflare:workers";
 
 const HEAD_TIMEOUT_MS = 300_000; // time to wait for the first response frame
-// 300s supaya sepadan dengan long-poll server (300s) dan masa jawab pekerja
-// Muse (~60-110s, cron setiap 1 minit). Nilai asal 60s buat request melalui
-// relay gagal separuh masa bila pekerja jawab >60s.
+// 300s to match the server long-poll (300s) and the Muse worker's answer
+// time (~60-110s, cron every 1 minute). The original 60s made requests
+// through the relay fail about half the time when the worker took >60s.
 const MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024; // 10 MiB, OpenAI bodies are tiny
 
 // Hop-by-hop / edge headers that must never be forwarded either way.

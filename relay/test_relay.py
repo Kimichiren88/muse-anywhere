@@ -2,7 +2,7 @@
 """End-to-end mock test for vm-client.py (no Cloudflare, no real Worker).
 
 Spins up:
-  1. A mock metaai-proxy on 127.0.0.1:<port> (ThreadingHTTPServer) that
+  1. A mock Muse API server on 127.0.0.1:<port> (ThreadingHTTPServer) that
      serves /v1/models and /v1/chat/completions (SSE streaming, chunked).
   2. A mock Durable Object WebSocket server on 127.0.0.1:<port> (ws://)
      that speaks the same framing as worker.js.
@@ -56,7 +56,7 @@ API_KEY = "testkey-123"
 
 
 # --------------------------------------------------------------------------
-# Mock metaai-proxy (HTTP)
+# Mock Muse API server (HTTP)
 # --------------------------------------------------------------------------
 class MockUpstream(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"

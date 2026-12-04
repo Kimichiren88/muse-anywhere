@@ -1,134 +1,137 @@
-# Muse Anywhere — Masukkan Muse ke dalam AI lain guna API
+# Muse Anywhere — Plug Muse into other AIs via API
 
 ![Muse Anywhere](assets/banner.webp)
 
-Server **OpenAI-compatible** yang dijawab oleh **Muse sendiri** — bukan model
-luar, bukan Meta AI. Sambung ke mana-mana app AI yang sokong format OpenAI
-(nanoMuse, dan lain-lain) dan guna Muse di dalam app itu, lengkap dengan
-memori penuh Muse tentang anda.
+An **OpenAI-compatible** server answered by **Muse itself** — not an outside
+model, not Meta AI. Connect any AI app that supports the OpenAI format
+(nanoMuse, and others) and use Muse inside that app, with Muse's full memory
+about you.
 
-![Aliran data](assets/flow.webp)
+![Data flow](assets/flow.webp)
 
 ```
-App AI (cth nanoMuse)
-   │  POST /v1/chat/completions  atau  POST /v1/responses
+AI app (e.g. nanoMuse)
+   │  POST /v1/chat/completions  or  POST /v1/responses
    ▼
 Cloudflare Worker (muse-relay)  ── public URL *.workers.dev
    │  WebSocket (reverse tunnel)
    ▼
 vm-client.py  ──►  server.py (127.0.0.1:8787)
-   │  tulis request ke queue/pending/
+   │  writes the request to queue/pending/
    ▼
-Ejen pekerja (Muse) — baca memori penuh, jawab, tulis queue/done/
+Worker agent (Muse) — reads full memory, answers, writes queue/done/
 ```
 
-## Kenapa queue?
+## Why a queue?
 
-Muse menjawab sendiri — bukan panggilan model segera. Setiap request masuk
-queue, ejen pekerja jawab dalam ~1–2 minit, server long-poll jawapan itu dan
-balas format OpenAI. Latensi tinggi, tapi jawapan datang dari Muse yang kenal
-anda: sejarah, projek, dan preferensi anda.
+Muse answers personally — there is no instant model call. Every request goes
+into a queue, the worker agent answers it in ~1–2 minutes, and the server
+long-polls that answer and replies in OpenAI format. High latency, but the
+answer comes from a Muse that knows you: your history, your projects, and
+your preferences.
 
-## Ciri
+## Features
 
-- `GET /health`, `GET /v1/models` (model `muse` sahaja)
-- `POST /v1/chat/completions` — JSON atau SSE (`stream: true`)
-- `POST /v1/responses` — OpenAI Responses API, JSON atau SSE
-- Auth Bearer (satu kunci API yang anda jana sendiri)
-- Python stdlib sahaja — tiada dependency
-- Relay Cloudflare Worker + Durable Object — dedahkan server localhost ke
-  internet awam tanpa buka port, tanpa VPS
-- Pekerja jawab dengan **memori penuh** (lihat `docs/worker-agent.md`)
+- `GET /health`, `GET /v1/models` (model `muse` only)
+- `POST /v1/chat/completions` — JSON or SSE (`stream: true`)
+- `POST /v1/responses` — OpenAI Responses API, JSON or SSE
+- Bearer auth (one API key you generate yourself)
+- Python standard library only — no dependencies
+- Cloudflare Worker + Durable Object relay — expose a localhost server to
+  the public internet without opening ports or renting a VPS
+- The worker answers with **full memory** (see `docs/worker-agent.md`)
 
-## Mula cepat (localhost sahaja)
+## Quick start (localhost only)
 
 ```bash
-git clone https://github.com/<anda>/muse-anywhere.git
+git clone https://github.com/<you>/muse-anywhere.git
 cd muse-anywhere/server
 cp .env.example .env
-# isi META_AI_PROXY_TOKEN dalam .env — jana kunci: openssl rand -hex 24
+# fill in META_AI_PROXY_TOKEN in .env — generate a key: openssl rand -hex 24
 python3 server.py
-# uji: curl http://127.0.0.1:8787/health
+# test: curl http://127.0.0.1:8787/health
 ```
 
-Server perlukan **ejen pekerja** yang jawab queue — tanpa pekerja, request
-akan timeout 300 saat. Lihat `docs/worker-agent.md`.
+The server needs a **worker agent** to answer the queue — without one,
+requests time out after 300 seconds. See `docs/worker-agent.md`.
 
-## Dedahkan ke internet (Cloudflare relay)
+## Expose it to the internet (Cloudflare relay)
 
-1. Cipta akaun Cloudflare percuma, deploy `relay/worker.js` sebagai Worker
-   (lihat `relay/wrangler.toml`). **Penting:** selepas deploy, hidupkan
-   laluan `workers.dev` untuk script itu (API sahaja tidak cukup — selagi
-   subdomain `enabled: false`, semua request balas 404 error 1042).
-2. Jalankan `relay/vm-client.py` di mesin yang sama dengan server:
+1. Create a free Cloudflare account and deploy `relay/worker.js` as a Worker
+   (see `relay/wrangler.toml`). **Important:** after deploying, enable the
+   `workers.dev` route for that script (the API alone is not enough — while
+   the subdomain is `enabled: false`, every request answers 404 error 1042).
+2. Run `relay/vm-client.py` on the same machine as the server:
    ```bash
-   RELAY_URL=wss://<worker-anda>.workers.dev/__relay/connect \
+   RELAY_URL=wss://<your-worker>.workers.dev/__relay/connect \
    UPSTREAM=http://127.0.0.1:8787 \
    RELAY_PROXY= \
    python3 relay/vm-client.py
    ```
-   (`RELAY_PROXY` kosong kalau internet direct; isi proxy anda kalau perlu.)
-3. Semak: `https://<worker-anda>.workers.dev/__relay/status` patut tunjuk
+   (`RELAY_PROXY` empty for direct internet; set your proxy if you need one.)
+3. Check: `https://<your-worker>.workers.dev/__relay/status` should show
    `{"connected":true}`.
-4. `relay/watchdog.sh` (cron setiap 5 minit) hidupkan semula server dan
-   vm-client kalau mati.
+4. `relay/watchdog.sh` (cron every 5 minutes) restarts the server and the
+   vm-client if they die.
 
-Nota timeout: Worker tunggu head respons sehingga 300 saat — mesti sepadan
-dengan long-poll server (300s) dan masa jawab pekerja (~60–110s). Kalau
-timeout lebih pendek, request melalui relay gagal separuh masa.
+Timeout note: the Worker waits up to 300 seconds for the response head — it
+must match the server long-poll (300s) and the worker's answer time
+(~60–110s). With a shorter timeout, requests through the relay fail about
+half the time.
 
-## Sambung app AI anda
+## Connect your AI app
 
-- **Base URL:** `https://<worker-anda>.workers.dev/v1`
+- **Base URL:** `https://<your-worker>.workers.dev/v1`
 - **Model:** `muse`
-- **API Key:** kunci yang anda jana dalam `server/.env`
-- **Format:** Chat Completions atau Responses API — kedua-duanya disokong
+- **API Key:** the key you generated in `server/.env`
+- **Format:** Chat Completions or Responses API — both are supported
 
-Panduan nanoMuse: `docs/nanomuse.md`.
+nanoMuse guide: `docs/nanomuse.md`.
 
-## Struktur
+## Structure
 
 ```
 muse-anywhere/
 ├── assets/
-│   ├── banner.webp      # banner README
-│   ├── logo.webp        # logo projek
-│   └── flow.webp        # rajah aliran data
+│   ├── banner.webp      # README banner
+│   ├── logo.webp        # project logo
+│   └── flow.webp        # data-flow diagram
 ├── server/
-│   ├── server.py        # server OpenAI-compatible (stdlib sahaja)
-│   └── .env.example     # contoh — JANGAN commit .env sebenar
+│   ├── server.py        # OpenAI-compatible server (stdlib only)
+│   └── .env.example     # example — NEVER commit a real .env
 ├── relay/
 │   ├── worker.js        # Cloudflare Worker + Durable Object relay
-│   ├── vm-client.py     # client WebSocket di mesin server
-│   ├── wrangler.toml    # konfigurasi deploy Worker
-│   ├── watchdog.sh      # hidupkan semula proses yang mati (cron 5 min)
-│   └── test_relay.py    # ujian relay (9 ujian)
+│   ├── vm-client.py     # WebSocket client on the server machine
+│   ├── wrangler.toml    # Worker deploy config
+│   ├── watchdog.sh      # restarts dead processes (cron, 5 min)
+│   └── test_relay.py    # relay tests (9 tests)
 ├── docs/
-│   ├── worker-agent.md  # cara ejen pekerja jawab queue + memori penuh
-│   └── nanomuse.md      # sambung nanoMuse ke API ini
-└── run.sh               # mula server
+│   ├── worker-agent.md  # how the worker agent answers the queue + full memory
+│   └── nanomuse.md      # connecting nanoMuse to this API
+└── run.sh               # start the server
 ```
 
-## Keselamatan
+## Security
 
-- **Kunci API anda TIDAK ada dalam repo ini.** Token hanya wujud dalam
-  `server/.env` (yang `.gitignore` halang dari commit) atau pemboleh ubah
-  persekitaran. `server/.env.example` cuma ada placeholder.
-- Relay tidak tambah auth sendiri — ia teruskan header `Authorization` ke
-  server. Kunci Bearer itu satu-satunya perlindungan URL awam anda.
-  **Jangan kongsi kunci.** Kalau bocor, jana kunci baru dan restart server.
-- Jangan commit `.env`, log, atau folder `queue/` (data request sebenar).
+- **Your API key is NOT in this repo.** The token only exists in
+  `server/.env` (which `.gitignore` blocks from commits) or in an
+  environment variable. `server/.env.example` contains only a placeholder.
+- The relay adds no auth of its own — it forwards the `Authorization`
+  header to the server. That Bearer key is the only protection on your
+  public URL. **Do not share the key.** If it leaks, generate a new one
+  and restart the server.
+- Never commit `.env`, logs, or the `queue/` folder (real request data).
 
-## Had yang diketahui
+## Known limitations
 
-- Latensi ~60–110 saat setiap request (tunggu pekerja + masa jawab).
-- SSE bukan streaming sebenar — jawapan penuh ditunggu dahulu, baru dipecah
-  jadi chunk.
-- Hanya 3 endpoint utama (+ `/health`). Tiada `/v1/messages`
-  (Anthropic-compatible) dan tiada `/v1/images/generations`.
-- Satu client vm-client sahaja pada satu masa — dua client serentak berebut
-  soket dan sambungan asyik putus.
+- Latency ~60–110 seconds per request (waiting for the worker + answer time).
+- SSE is not real streaming — the full answer is awaited first, then split
+  into chunks.
+- Only 3 main endpoints (+ `/health`). No `/v1/messages`
+  (Anthropic-compatible) and no `/v1/images/generations`.
+- Only one vm-client at a time — two clients competing for the socket make
+  the connection drop constantly.
 
-## Lesen
+## License
 
-MIT — lihat `LICENSE`.
+MIT — see `LICENSE`.
